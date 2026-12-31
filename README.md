@@ -12,4 +12,4 @@ Debug and release builds are signed with this computer's debug key (`~/.android/
 Installing from another computer needs the same key file. Otherwise Android requires uninstalling
 the app first, which deletes its data.
 
-Status: Phase 1, notification recorder.
+Status: Phase 2. The recorder works; the money engine is built and tested but has no screens yet.

@@ -1,5 +1,6 @@
 package id.personal.budget.data
 
+import androidx.room3.AutoMigration
 import androidx.room3.ColumnInfo
 import androidx.room3.Dao
 import androidx.room3.Database
@@ -96,11 +97,17 @@ interface RecorderDao {
 }
 
 @Database(
-    entities = [MonitoredApp::class, Setting::class, CapturedNotification::class],
-    version = 1,
+    entities = [
+        MonitoredApp::class, Setting::class, CapturedNotification::class,
+        AccountRow::class, BudgetRow::class, EventRow::class, PostingRow::class, PlanRow::class,
+    ],
+    version = 2,
+    // Room writes these migrations by comparing the saved schema files. Adding tables needs no custom code.
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun recorder(): RecorderDao
+    abstract fun money(): MoneyDao
 }
 
 object SettingNames {

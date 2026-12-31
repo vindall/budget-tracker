@@ -15,8 +15,8 @@ android {
         applicationId = "id.personal.budget"
         minSdk = 36 // Android 16. The app is only for one phone, so older versions need no support.
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1-recorder"
+        versionCode = 2
+        versionName = "0.2-engine"
     }
 
     buildTypes {

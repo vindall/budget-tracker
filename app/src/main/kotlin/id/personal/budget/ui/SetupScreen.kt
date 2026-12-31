@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,7 +35,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.personal.budget.capture.NotificationRecorderService
+import id.personal.budget.data.runEngineCheck
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private fun hasNotificationAccess(context: Context) =
     context.getSystemService(NotificationManager::class.java)
@@ -158,6 +161,27 @@ fun SetupScreen(modifier: Modifier = Modifier) {
                 )
             }) { Text("Open autostart") }
             OutlinedButton(onClick = { context.openFirst(appInfo(context)) }) { Text("Open App info") }
+        }
+
+        EngineCheckCard()
+    }
+}
+
+/** Temporary: Phase 3 replaces this with the real screens. */
+@Composable
+private fun EngineCheckCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var results by remember { mutableStateOf(emptyList<String>()) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Money engine check", style = MaterialTheme.typography.titleMedium)
+            Text("Runs the example from your specification with made-up money. Nothing is saved.")
+            Button(onClick = {
+                results = emptyList()
+                scope.launch { results = runEngineCheck(context.applicationContext) }
+            }) { Text("Run check") }
+            results.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }
