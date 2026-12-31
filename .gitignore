@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+*.jks
+*.keystore
+# Exported notification samples and backups are private.
+/samples-private/
+budget-samples*.json
