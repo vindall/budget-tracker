@@ -56,7 +56,13 @@ data class OpeningCardDebt(val amount: Long) : Details
 data class Income(val accountId: Long, val amount: Long, val type: IncomeType) : Details
 
 /** Moves Unassigned money into budgets, keyed by budget id. */
-data class Split(val amounts: Map<Long, Long>) : Details
+data class Split(
+    val amounts: Map<Long, Long>,
+    /** The kind of income being split, so the next one of that kind can start from the same amounts. */
+    val incomeType: IncomeType? = null,
+    /** Where the money is now. Needed to work out which transfers should follow. */
+    val fromAccount: Long? = null,
+) : Details
 
 data class Purchase(val accountId: Long, val source: Source, val amount: Long) : Details
 
@@ -88,6 +94,22 @@ data class AccountAdjustment(val accountId: Long, val change: Long) : Details
 
 /** Corrects the card reserve, moving the difference from or to Unassigned. */
 data class ReserveAdjustment(val change: Long) : Details
+
+/**
+ * One line of the checklist that follows a split. It is done while the transfer it created exists, so
+ * deleting or undoing that transfer reopens it.
+ */
+data class TransferTask(
+    val id: Long,
+    val splitId: Long,
+    val budgetId: Long,
+    val amount: Long,
+    val from: Long,
+    /** Null when the money leaves for someone or something that is not one of the accounts. */
+    val to: Long?,
+    val eventId: Long? = null,
+    val skipped: Boolean = false,
+)
 
 data class Entry(
     val at: LocalDateTime,

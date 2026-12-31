@@ -13,12 +13,15 @@ import androidx.room3.Query
 import androidx.room3.RoomDatabase
 import androidx.room3.Upsert
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.Serializable
 
 /** An app whose notifications the user chose to record. */
+@Serializable
 @Entity(tableName = "monitored_app")
 data class MonitoredApp(@PrimaryKey val packageName: String, val label: String)
 
 /** Small on-device settings, such as the words to always mask. */
+@Serializable
 @Entity(tableName = "setting")
 data class Setting(@PrimaryKey val name: String, val value: String)
 
@@ -55,6 +58,9 @@ interface RecorderDao {
     @Query("SELECT * FROM monitored_app ORDER BY label")
     fun monitoredApps(): Flow<List<MonitoredApp>>
 
+    @Query("SELECT * FROM monitored_app ORDER BY label")
+    suspend fun monitoredAppList(): List<MonitoredApp>
+
     @Query("SELECT * FROM monitored_app WHERE packageName = :packageName")
     suspend fun monitoredApp(packageName: String): MonitoredApp?
 
@@ -87,6 +93,8 @@ interface RecorderDao {
     @Query("SELECT value FROM setting WHERE name = :name")
     fun setting(name: String): Flow<String?>
 
+    @Query("SELECT * FROM setting") suspend fun settings(): List<Setting>
+
     @Upsert suspend fun put(setting: Setting)
 
     @Query(
@@ -100,10 +108,11 @@ interface RecorderDao {
     entities = [
         MonitoredApp::class, Setting::class, CapturedNotification::class,
         AccountRow::class, BudgetRow::class, EventRow::class, PostingRow::class, PlanRow::class,
+        TaskRow::class,
     ],
-    version = 2,
+    version = 3,
     // Room writes these migrations by comparing the saved schema files. Adding tables needs no custom code.
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun recorder(): RecorderDao
@@ -112,5 +121,7 @@ abstract class AppDatabase : RoomDatabase() {
 
 object SettingNames {
     const val ALWAYS_MASK = "always_mask"
+    const val NEXT_ID = "next_id"
+    const val MONTH_END_ASKED = "month_end_asked"
     const val DISCARDED_OTPS = "discarded_otps"
 }

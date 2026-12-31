@@ -14,6 +14,7 @@ data class Book(
     val events: Map<Long, Event> = emptyMap(),
     /** Ids are never reused, so an undone or deleted item cannot be confused with a later one. */
     val nextId: Long = 1,
+    val tasks: Map<Long, TransferTask> = emptyMap(),
 ) {
     // ---- Reading ----
 
@@ -45,6 +46,44 @@ data class Book(
     }
 
     fun chargesOf(purchaseId: Long): List<Event> = charges[purchaseId].orEmpty()
+
+    fun activeAccounts(): List<Account> = accounts.values.filter { !it.archived }.sortedBy { it.position }
+    fun activeBudgets(): List<Budget> = budgets.values.filter { !it.archived }.sortedBy { it.position }
+
+    private fun isDone(task: TransferTask) = task.eventId != null && task.eventId in events
+
+    /** Transfers still to be made after a split, oldest first. */
+    fun openTasks(): List<TransferTask> =
+        tasks.values.filter { !it.skipped && !isDone(it) && it.splitId in events }.sortedBy { it.id }
+
+    /** Breakfast or transportation money still in the budget because it has not been sent yet. */
+    fun waitingToTransfer(budgetId: Long): Long =
+        openTasks().filter { it.budgetId == budgetId && it.to == null }.map { it.amount }.total()
+            .coerceAtMost(balance(InBudget(budgetId)).coerceAtLeast(0))
+
+    /** The amounts used last time for this kind of income, without budgets archived since. */
+    fun lastSplit(type: IncomeType): Map<Long, Long> {
+        val last = events.values.filter { (it.details as? Split)?.incomeType == type }
+            .maxWithOrNull(compareBy({ it.at }, { it.id }))
+        return (last?.details as? Split)?.amounts.orEmpty().filterKeys { budgets[it]?.archived == false }
+    }
+
+    /** The budget to preselect for an account: only when it is the single budget kept there. */
+    fun usualBudget(accountId: Long): Budget? = activeBudgets().singleOrNull { it.keptIn == accountId }
+
+    /**
+     * Budgets to ask about again at month end: overspent when the month closed and still overspent
+     * now. [lastAsked] is the last month already asked about.
+     */
+    fun monthEndOverspends(today: LocalDate, lastAsked: YearMonth?): List<Budget> {
+        val month = closingMonth(today)
+        if (lastAsked != null && lastAsked >= month) return emptyList()
+        val atClose = HashMap<Bucket, Long>()
+        events.values.filter { YearMonth.from(it.at) <= month }.forEach { event ->
+            postingsOf(event).forEach { atClose.merge(it.bucket, it.change, Math::addExact) }
+        }
+        return overspentBudgets().filter { (atClose[InBudget(it.id)] ?: 0) < 0 }
+    }
 
     /** Installments not charged yet. This debt does not reduce today's budgets. */
     fun upcomingInstallments(): List<UpcomingInstallment> = events.values.flatMap { event ->
@@ -113,6 +152,7 @@ data class Book(
         if (entry.inboxItemId != null && events.values.any { it.entry.inboxItemId == entry.inboxItemId }) return this
         ensure(entry.details !is InstallmentCharge, Problem.CREATED_AUTOMATICALLY)
         return with(Event(nextId, entry)).copy(nextId = nextId + 1)
+            .planTransfers(nextId)
             .chargeDueInstallments(today)
             .checked().alsoFunded(entry.details)
     }
@@ -142,7 +182,41 @@ data class Book(
             }
             next = next.copy(events = next.events - outdated.map { it.id }.toSet())
         }
+        if (newDetails is Split) next = next.planTransfers(id)
         return next.chargeDueInstallments(today).checked().alsoFunded(newDetails)
+    }
+
+    /** Creates the checklist for a split. After an edit, transfers already made or skipped are kept. */
+    private fun planTransfers(splitId: Long): Book {
+        val split = events.getValue(splitId).details as? Split ?: return this
+        val from = split.fromAccount ?: return this
+        val (settled, open) = tasks.values.filter { it.splitId == splitId }.partition { it.skipped || isDone(it) }
+        var next = copy(tasks = tasks - open.map { it.id }.toSet())
+        split.amounts.forEach { (budgetId, amount) ->
+            val budget = budgets[budgetId] ?: return@forEach
+            val to = if (budget.behaviour == Behaviour.SENT_AWAY) null else budget.keptIn
+            if (budget.behaviour != Behaviour.SENT_AWAY && (to == null || to == from)) return@forEach
+            val remaining = amount - settled.filter { it.budgetId == budgetId }.map { it.amount }.total()
+            if (remaining <= 0) return@forEach
+            val task = TransferTask(next.nextId, splitId, budgetId, remaining, from, to)
+            next = next.copy(tasks = next.tasks + (task.id to task), nextId = next.nextId + 1)
+        }
+        return next
+    }
+
+    /** Records the transfer a checklist line stands for. Ticking a line that is already done does nothing. */
+    fun completeTask(taskId: Long, amount: Long, from: Long, at: LocalDateTime): Book {
+        val task = openTasks().find { it.id == taskId } ?: return this
+        val details = if (task.to == null) SendAway(from, task.budgetId, amount) else Transfer(from, task.to, amount)
+        val next = add(Entry(at, details), at.toLocalDate())
+        // The amount becomes what was really sent, so a later edit of the split plans only the rest.
+        return next.copy(tasks = next.tasks + (taskId to task.copy(amount = amount, from = from, eventId = nextId))).checked()
+    }
+
+    /** Drops a checklist line without moving money, for example if enough is already in the account. */
+    fun skipTask(taskId: Long): Book {
+        val task = tasks[taskId] ?: throw MoneyException(Problem.MISSING_REFERENCE)
+        return copy(tasks = tasks + (taskId to task.copy(skipped = true)))
     }
 
     /** Deletes an event along with its refunds and, for an installment purchase, its charges. */
@@ -298,6 +372,12 @@ data class Book(
                 }
             }
         }
+        tasks.values.forEach { task ->
+            ensure(
+                task.budgetId in budgets && task.from in accounts && (task.to == null || task.to in accounts),
+                Problem.MISSING_REFERENCE,
+            )
+        }
         check(imbalance == 0L) { "Accounts and purposes differ" }
 
         accounts.values.filter { it.archived }.forEach { account ->
@@ -320,6 +400,7 @@ data class Book(
             is Split -> {
                 ensure(details.amounts.isNotEmpty(), Problem.NOTHING_CHOSEN)
                 details.amounts.values.forEach(::positive)
+                ensure(details.fromAccount == null || details.fromAccount in accounts, Problem.MISSING_REFERENCE)
             }
             is Purchase -> positive(details.amount)
             is SendAway -> positive(details.amount)
@@ -383,19 +464,32 @@ data class UpcomingInstallment(
 /** The result of one operation, kept so that it can be undone. */
 data class Change(val before: Book, val after: Book) {
     private val touched = (before.events.keys + after.events.keys)
-        .filter { before.events[it] != after.events[it] }
+        .filter { before.events[it] != after.events[it] }.toSet()
+    private val touchedTasks = (before.tasks.keys + after.tasks.keys)
+        .filter { before.tasks[it] != after.tasks[it] }.toSet()
 
     /** Budgets this change pushed (further) below zero, so the app should ask what covers them. */
     val newlyOverspent: List<Budget> = after.overspentBudgets()
         .filter { after.balance(InBudget(it.id)) < before.balance(InBudget(it.id)) }
 
-    /** Reverses only this change's events, leaving anything logged since then alone. */
+    /** Reverses only this change's events and checklist lines, leaving anything logged since then alone. */
     fun undo(current: Book): Book {
-        ensure(touched.all { current.events[it] == after.events[it] }, Problem.CHANGED_SINCE)
+        ensure(
+            touched.all { current.events[it] == after.events[it] } &&
+                touchedTasks.all { current.tasks[it] == after.tasks[it] },
+            Problem.CHANGED_SINCE,
+        )
         return current.copy(
-            events = current.events - touched.toSet() + before.events.filterKeys { it in touched },
+            events = current.events - touched + before.events.filterKeys { it in touched },
+            tasks = current.tasks - touchedTasks + before.tasks.filterKeys { it in touchedTasks },
         ).checked()
     }
+}
+
+/** The month whose end is today or most recently passed. */
+fun closingMonth(today: LocalDate): YearMonth {
+    val month = YearMonth.from(today)
+    return if (today == month.atEndOfMonth()) month else month.minusMonths(1)
 }
 
 /** Adds with an overflow check rather than silently wrapping round. */

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.room3.Room
 import id.personal.budget.data.AppDatabase
+import id.personal.budget.data.MoneyRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +17,8 @@ class BudgetApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val database by lazy { Room.databaseBuilder<AppDatabase>(this, "budget.db").build() }
+
+    val money by lazy { MoneyRepository(database) }
 
     fun deleteExpiredNotifications() {
         scope.launch {

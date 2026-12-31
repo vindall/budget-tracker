@@ -11,10 +11,13 @@ import androidx.room3.Transaction
 import androidx.room3.Upsert
 import id.personal.budget.core.money.Book
 import id.personal.budget.core.money.Change
+import kotlinx.serialization.Serializable
 
+@Serializable
 @Entity(tableName = "account")
 data class AccountRow(@PrimaryKey val id: Long, val name: String, val position: Int, val archived: Boolean)
 
+@Serializable
 @Entity(tableName = "budget")
 data class BudgetRow(
     @PrimaryKey val id: Long,
@@ -26,6 +29,7 @@ data class BudgetRow(
 )
 
 /** One event. Which columns are used depends on [type]; see MoneyMapping.kt. */
+@Serializable
 @Entity(
     tableName = "event",
     // A second line of defence behind the checks in Book: one event per Inbox item and per installment month.
@@ -55,6 +59,7 @@ data class EventRow(
 )
 
 /** One balance change made by an event. */
+@Serializable
 @Entity(
     tableName = "posting",
     primaryKeys = ["eventId", "bucket", "refId"],
@@ -69,6 +74,7 @@ data class PostingRow(
     val change: Long,
 )
 
+@Serializable
 @Entity(
     tableName = "installment_plan",
     foreignKeys = [ForeignKey(EventRow::class, ["id"], ["eventId"], onDelete = ForeignKey.CASCADE)],
@@ -84,6 +90,20 @@ data class PlanRow(
     val skipped: String,
 )
 
+/** A checklist line. Not linked by foreign key: a deleted split can come back through undo. */
+@Serializable
+@Entity(tableName = "transfer_task")
+data class TaskRow(
+    @PrimaryKey val id: Long,
+    val splitId: Long,
+    val budgetId: Long,
+    val amount: Long,
+    val fromAccountId: Long,
+    val toAccountId: Long?,
+    val eventId: Long?,
+    val skipped: Boolean,
+)
+
 @Dao
 interface MoneyDao {
     @Query("SELECT * FROM account") suspend fun accounts(): List<AccountRow>
@@ -91,6 +111,7 @@ interface MoneyDao {
     @Query("SELECT * FROM event") suspend fun events(): List<EventRow>
     @Query("SELECT * FROM posting") suspend fun postings(): List<PostingRow>
     @Query("SELECT * FROM installment_plan") suspend fun plans(): List<PlanRow>
+    @Query("SELECT * FROM transfer_task") suspend fun tasks(): List<TaskRow>
     @Query("SELECT CAST(value AS INTEGER) FROM setting WHERE name = 'next_id'") suspend fun nextId(): Long?
 
     @Upsert suspend fun saveAccounts(rows: List<AccountRow>)
@@ -98,13 +119,20 @@ interface MoneyDao {
     @Upsert suspend fun saveEvents(rows: List<EventRow>)
     @Upsert suspend fun savePlans(rows: List<PlanRow>)
     @Upsert suspend fun saveSetting(row: Setting)
+    @Upsert suspend fun saveTasks(rows: List<TaskRow>)
     @Insert suspend fun insertPostings(rows: List<PostingRow>)
     @Query("DELETE FROM event WHERE id = :id") suspend fun deleteEvent(id: Long)
     @Query("DELETE FROM posting WHERE eventId = :eventId") suspend fun deletePostings(eventId: Long)
     @Query("DELETE FROM installment_plan WHERE eventId = :eventId") suspend fun deletePlan(eventId: Long)
 
+    @Query("DELETE FROM transfer_task WHERE id = :id") suspend fun deleteTask(id: Long)
+    @Query("DELETE FROM account") suspend fun deleteAccounts()
+    @Query("DELETE FROM monitored_app") suspend fun deleteMonitoredApps()
+    @Upsert suspend fun saveMonitoredApps(rows: List<MonitoredApp>)
+    @Query("DELETE FROM budget") suspend fun deleteBudgets()
+
     @Transaction
-    suspend fun load(): Book = readBook(accounts(), budgets(), events(), postings(), plans(), nextId() ?: 1)
+    suspend fun load(): Book = readBook(accounts(), budgets(), events(), postings(), plans(), tasks(), nextId() ?: 1)
 
     /**
      * The only way to change money data. The book is read, changed, checked and saved in one
@@ -130,7 +158,21 @@ interface MoneyDao {
         insertPostings(changed.flatMap { event -> after.postingsOf(event).map { it.toRow(event.id) } })
         if (before.accounts != after.accounts) saveAccounts(after.accounts.values.map { it.toRow() })
         if (before.budgets != after.budgets) saveBudgets(after.budgets.values.map { it.toRow() })
+        (before.tasks.keys - after.tasks.keys).forEach { deleteTask(it) }
+        saveTasks(after.tasks.values.filter { before.tasks[it.id] != it }.map { it.toRow() })
         if (before.nextId != after.nextId) saveSetting(Setting("next_id", after.nextId.toString()))
         return Change(before, after)
+    }
+
+    /** Replaces everything with an imported book, or changes nothing if any part of it fails. */
+    @Transaction
+    suspend fun restore(book: Book, monitoredApps: List<MonitoredApp>, settings: List<Setting>) {
+        update { Book(nextId = it.nextId) }
+        deleteAccounts()
+        deleteBudgets()
+        update { book }
+        deleteMonitoredApps()
+        saveMonitoredApps(monitoredApps)
+        settings.filter { it.name != SettingNames.NEXT_ID }.forEach { saveSetting(it) }
     }
 }

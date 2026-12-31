@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -120,7 +119,6 @@ private fun SampleList(
     ) {
         item {
             Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Samples", style = MaterialTheme.typography.headlineMedium)
                 Text("${captured.size} captured, $reviewed reviewed, $discarded OTPs discarded")
                 Text(
                     "Only reviewed samples are exported. Raw notifications are deleted after 30 days.",
@@ -212,10 +210,10 @@ private fun ReviewScreen(
     }
 
     Column(
-        modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Review sample", style = MaterialTheme.typography.headlineMedium)
+        Text("Review sample", style = MaterialTheme.typography.titleLarge)
         Text("${sample.appLabel} · ${formatTime(sample.postedAt)}")
         Text(
             "Check the boxes for names, account numbers and balances. Replace letters with X and digits with 0. " +

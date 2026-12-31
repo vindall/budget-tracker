@@ -12,4 +12,7 @@ Debug and release builds are signed with this computer's debug key (`~/.android/
 Installing from another computer needs the same key file. Otherwise Android requires uninstalling
 the app first, which deletes its data.
 
-Status: Phase 2. The recorder works; the money engine is built and tested but has no screens yet.
+Android tests run on the computer with Robolectric: `./gradlew :app:testDebugUnitTest`.
+Add `-Pscreenshots=/some/folder` to save pictures of the main screens.
+
+Status: Phase 3. Usable by hand; reading transactions from notifications comes in Phase 4.

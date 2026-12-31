@@ -29,7 +29,7 @@ fun Event.toRow(): EventRow {
         is OpeningBalance -> row("OPENING_BALANCE", d.amount, d.accountId)
         is OpeningCardDebt -> row("OPENING_CARD_DEBT", d.amount)
         is Income -> row("INCOME", d.amount, d.accountId, income = d.type)
-        is Split -> row("SPLIT") // Amounts are read back from its postings.
+        is Split -> row("SPLIT", account = d.fromAccount, income = d.incomeType) // Amounts are read back from its postings.
         is Purchase -> row("PURCHASE", d.amount, d.accountId, budget = d.source.budgetId())
         is SendAway -> row("SEND_AWAY", d.amount, d.accountId, budget = d.budgetId)
         is Transfer -> row("TRANSFER", d.amount, d.from, to = d.to)
@@ -46,6 +46,8 @@ fun Event.toRow(): EventRow {
     }
 }
 
+fun TransferTask.toRow() = TaskRow(id, splitId, budgetId, amount, from, to, eventId, skipped)
+
 fun Event.toPlanRow(): PlanRow? {
     val plan = (details as? InstallmentPurchase)?.plan ?: return null
     return PlanRow(
@@ -61,7 +63,7 @@ private fun EventRow.toEvent(postings: List<PostingRow>, plan: PlanRow?): Event 
         "OPENING_BALANCE" -> OpeningBalance(accountId!!, amount!!)
         "OPENING_CARD_DEBT" -> OpeningCardDebt(amount!!)
         "INCOME" -> Income(accountId!!, amount!!, IncomeType.valueOf(incomeType!!))
-        "SPLIT" -> Split(postings.filter { it.bucket == "BUDGET" }.associate { it.refId to it.change })
+        "SPLIT" -> Split(postings.filter { it.bucket == "BUDGET" }.associate { it.refId to it.change }, incomeType?.let(IncomeType::valueOf), accountId)
         "PURCHASE" -> Purchase(accountId!!, source(budgetId), amount!!)
         "SEND_AWAY" -> SendAway(accountId!!, budgetId!!, amount!!)
         "TRANSFER" -> Transfer(accountId!!, toAccountId!!, amount!!)
@@ -92,6 +94,7 @@ fun readBook(
     events: List<EventRow>,
     postings: List<PostingRow>,
     plans: List<PlanRow>,
+    tasks: List<TaskRow>,
     nextId: Long,
 ): Book {
     val postingsByEvent = postings.groupBy { it.eventId }
@@ -103,5 +106,10 @@ fun readBook(
         },
         events.associate { it.id to it.toEvent(postingsByEvent[it.id].orEmpty(), plansByEvent[it.id]) },
         nextId,
+        tasks.associate {
+            it.id to TransferTask(
+                it.id, it.splitId, it.budgetId, it.amount, it.fromAccountId, it.toAccountId, it.eventId, it.skipped,
+            )
+        },
     )
 }

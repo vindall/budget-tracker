@@ -5,7 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import id.personal.budget.ui.AppTheme
-import id.personal.budget.ui.RecorderApp
+import id.personal.budget.ui.AppShell
 
 /** The app's only window. Compose draws every screen inside it. */
 class MainActivity : ComponentActivity() {
@@ -13,6 +13,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         budgetApp.deleteExpiredNotifications()
         enableEdgeToEdge()
-        setContent { AppTheme { RecorderApp() } }
+        setContent { AppTheme { AppShell() } }
     }
 }

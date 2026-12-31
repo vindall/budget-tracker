@@ -56,7 +56,6 @@ fun AppsScreen(modifier: Modifier = Modifier) {
         .sortedByDescending { it.packageName in chosen }
 
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Text("Apps to record", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.headlineMedium)
         Text("${chosen.size} chosen. Notifications from all other apps are ignored and never stored.")
         OutlinedTextField(
             search, { search = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp),
